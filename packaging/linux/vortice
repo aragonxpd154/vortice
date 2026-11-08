@@ -1,0 +1,3 @@
+#!/bin/sh
+# Vórtice — localizador de loops de camada 1 e 2
+PYTHONPATH=/usr/lib/vortice${PYTHONPATH:+:$PYTHONPATH} exec python3 -m vortice "$@"

@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.aragonxpd154.vortice</id>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Vórtice</name>
+  <summary>Encontra loops de camada 1 e 2 na rede e aponta o switch e a porta</summary>
+  <developer id="io.github.aragonxpd154">
+    <name>Marcos Santos</name>
+  </developer>
+  <description>
+    <p>
+      O Vórtice é plugado em qualquer porta da rede e descobre se há loop: loopback físico
+      no cabo, loopback em outra porta (rádio, conversor, E1/STM-1 em loop), tempestade de
+      broadcast, ponte entre VLANs, duas portas do mesmo switch no mesmo segmento e
+      instabilidade de STP.
+    </p>
+    <p>
+      Com SNMP, ele consulta os switches e aponta a porta por onde o loop volta.
+      Mostra também em qual switch e porta o notebook está ligado (LLDP/CDP/STP).
+    </p>
+  </description>
+  <launchable type="desktop-id">vortice.desktop</launchable>
+  <icon type="stock">vortice</icon>
+  <url type="homepage">https://github.com/aragonxpd154/vortice</url>
+  <url type="bugtracker">https://github.com/aragonxpd154/vortice/issues</url>
+  <categories>
+    <category>Network</category>
+    <category>Monitor</category>
+  </categories>
+  <keywords>
+    <keyword>loop</keyword>
+    <keyword>switch</keyword>
+    <keyword>STP</keyword>
+    <keyword>broadcast</keyword>
+    <keyword>VLAN</keyword>
+  </keywords>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Loop de camada 2 localizado nas portas do switch</caption>
+      <image>https://raw.githubusercontent.com/aragonxpd154/vortice/main/assets/print-loop-l2.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Loopback de rádio em outra porta do switch</caption>
+      <image>https://raw.githubusercontent.com/aragonxpd154/vortice/main/assets/print-loop-l1.png</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="1.0.0" date="2026-11-08">
+      <description>
+        <p>Primeira versão: sondas de loop, análise passiva, STP/LLDP/CDP, localização por SNMP,
+        pacote .deb para Zorin OS e executável para Windows.</p>
+      </description>
+    </release>
+  </releases>
+</component>

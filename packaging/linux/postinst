@@ -1,0 +1,33 @@
+#!/bin/sh
+# Cria o atalho com o logo na Área de Trabalho de quem instalou (também pelo instalador gráfico).
+set -e
+if [ "$1" = "configure" ]; then
+  command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database -q /usr/share/applications || true
+  command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -q -f /usr/share/icons/hicolor || true
+
+  usuario="${SUDO_USER:-${PKEXEC_UID:+$(getent passwd "$PKEXEC_UID" | cut -d: -f1)}}"
+  if [ -z "$usuario" ] || [ "$usuario" = "root" ]; then
+    usuario="$(loginctl list-sessions --no-legend 2>/dev/null | awk '$3 != "root" && $3 != "gdm" {print $3; exit}')"
+  fi
+  if [ -z "$usuario" ] || [ "$usuario" = "root" ]; then
+    usuario="$(getent passwd 1000 | cut -d: -f1)"
+  fi
+  if [ -n "$usuario" ] && [ "$usuario" != "root" ]; then
+    casa="$(getent passwd "$usuario" | cut -d: -f6)"
+    mesa=""
+    if [ -f "$casa/.config/user-dirs.dirs" ]; then
+      mesa="$(HOME="$casa"; . "$casa/.config/user-dirs.dirs" 2>/dev/null; echo "${XDG_DESKTOP_DIR:-}")"
+    fi
+    [ -z "$mesa" ] && for d in "Área de Trabalho" "Desktop"; do [ -d "$casa/$d" ] && mesa="$casa/$d" && break; done
+    if [ -n "$mesa" ] && [ -d "$mesa" ]; then
+      install -m 755 -o "$usuario" -g "$(id -gn "$usuario")" /usr/share/applications/vortice.desktop "$mesa/vortice.desktop"
+      uid="$(id -u "$usuario")"
+      if [ -S "/run/user/$uid/bus" ] && command -v gio >/dev/null 2>&1; then
+        runuser -u "$usuario" -- env DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+          gio set "$mesa/vortice.desktop" metadata::trusted true 2>/dev/null || true
+      fi
+      echo "Vórtice: atalho criado em $mesa"
+    fi
+  fi
+fi
+exit 0

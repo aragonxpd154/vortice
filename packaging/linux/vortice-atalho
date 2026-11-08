@@ -1,0 +1,4 @@
+#!/bin/sh
+# Aberto pelo ícone do menu/Área de Trabalho: pede a senha e roda com relatório salvo em ~/Vortice
+echo "Vórtice — digite a sua senha para o programa poder escutar a placa de rede."
+exec sudo /usr/bin/vortice --atalho "$@"

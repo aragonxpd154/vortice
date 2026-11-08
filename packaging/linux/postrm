@@ -1,0 +1,11 @@
+#!/bin/sh
+set -e
+if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
+  for casa in /home/* /root; do
+    for d in "$casa/Área de Trabalho" "$casa/Desktop"; do
+      [ -f "$d/vortice.desktop" ] && grep -q "vortice-atalho" "$d/vortice.desktop" && rm -f "$d/vortice.desktop"
+    done
+  done
+  command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database -q /usr/share/applications || true
+fi
+exit 0

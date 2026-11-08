@@ -1,0 +1,21 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Vórtice
+GenericName=Localizador de loops de rede
+Comment=Encontra loops de camada 1 e 2 e mostra em que switch e porta eles estão
+Exec=/usr/lib/vortice/vortice-atalho
+Icon=vortice
+Terminal=true
+Categories=Network;Monitor;
+Keywords=loop;rede;switch;stp;broadcast;vlan;lldp;snmp;tempestade;
+StartupNotify=false
+Actions=passivo;vigiar;
+
+[Desktop Action passivo]
+Name=Só escutar (não transmite nada)
+Exec=/usr/lib/vortice/vortice-atalho --passivo
+
+[Desktop Action vigiar]
+Name=Vigiar até fechar (Ctrl+C encerra)
+Exec=/usr/lib/vortice/vortice-atalho -t 0
