@@ -15,12 +15,14 @@ Sinais observados:
 
 from __future__ import annotations
 
+import socket
 import time
 from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass, field
 from typing import Optional
 
 from . import quadros as Q
+from .multicast import JANELA_CORRELACAO_S, INTERVALO_PADRAO_QUERY_S, AnaliseMulticast
 from .oui import fabricante
 
 JANELA_S = 1.0          # janela para considerar um quadro "repetido"
@@ -80,6 +82,9 @@ class Detector:
         # LLDP/CDP
         self.vizinhos: dict = {}                 # (proto, chassi, porta) -> {viz, n, t}
 
+        # multicast/IGMP
+        self.mc = AnaliseMulticast(self.inicio, self.mac_real)
+
     # ------------------------------------------------------------ entrada
 
     def processar(self, t: float, dados: bytes, tipo_pacote: int, vlan_aux: Optional[int], eth=None) -> Optional[Q.Ethernet]:
@@ -107,6 +112,9 @@ class Detector:
         if eth.src == self.mac_real:
             self.eco_proprio += 1
             self._seg["eco"] += 1
+
+        if eth.tipo == 0x0800 and eth.dst[0] & 0x01:
+            self.mc.processar(t, eth)
 
         a = Q.arp_origem(eth)
         if a and a[1] != "0.0.0.0":
@@ -234,6 +242,11 @@ class Detector:
                 extras.append(nome)
         return f"{txt} ({', '.join(extras)})" if extras else txt
 
+    def equipamento(self, ip: str, mac: bytes) -> str:
+        """'192.168.0.5 (aa:bb:..., Fabricante, nome LLDP)'."""
+        extras = [Q.mac_str(mac)] + [x for x in (fabricante(mac), self._nome_por_mac(mac)) if x]
+        return f"{ip} ({', '.join(extras)})"
+
     def _nome_por_mac(self, mac: bytes) -> str:
         m = Q.mac_str(mac)
         for i in self.vizinhos.values():
@@ -302,7 +315,7 @@ class Detector:
                         [f"Interface {self.iface}: o cabo/porta ligado a ela devolve tudo o que o notebook transmite"],
                         [f"Quadro unicast para o próprio MAC voltou em {r['espelho_lat_ms']} ms ({r['espelho_voltou']}/{r['sondas']} sondas)",
                          f"Broadcast voltou exatamente 1 vez por sonda ({vl}) — nenhum switch faz isso",
-                         *( [f"{self.eco_proprio} quadros do próprio notebook chegaram de volta durante a captura"] if self.eco_proprio else [])],
+                         *([f"{self.eco_proprio} quadros do próprio notebook chegaram de volta durante a captura"] if self.eco_proprio else [])],
                         ["Verifique o patch cord/fibra: par TX/RX ligado em si mesmo (fibra em \"U\") ou plugue de loop esquecido",
                          "Verifique se o conversor de mídia, SFP ou rádio do outro lado está em modo loopback/teste",
                          "Na porta do switch, confira se não há loopback interno configurado",
@@ -357,8 +370,10 @@ class Detector:
         for par, n in self.pontes_vlan.items():
             if n >= 3:
                 pares[par]["passivo"] = n
+        def nome(v):
+            return f"VLAN {v}" if v else "sem tag"
+
         for (va, vb), info in sorted(pares.items()):
-            nome = lambda v: f"VLAN {v}" if v else "sem tag"
             ev = [f"Sonda enviada na {nome(x)} voltou marcada como {nome(y)} ({n} cópia(s))" for x, y, n in info["sonda"]]
             if info["passivo"]:
                 ev.append(f"{info['passivo']} quadros idênticos apareceram nas duas VLANs em menos de 1 s")
@@ -449,6 +464,8 @@ class Detector:
                               ["Loops só aparecem na VLAN em que acontecem: em porta tronco, use --vlan para testar outras VLANs",
                                "Um loop físico contido pelo STP não gera tempestade; quando visível, aparece aqui como \"duas portas do mesmo switch\""]))
 
+        loops = [a for a in out if a.codigo.startswith(("L1_LOOPBACK", "L2_LOOP", "L2_PONTE", "ECO_PROPRIO"))]
+        out += self._achados_multicast(dur, loops)
         out.sort(key=lambda a: GRAVIDADES[a.gravidade])
         return out
 
@@ -553,6 +570,194 @@ class Detector:
                 locais.append(f"{nomes[chassi]}: portas {', '.join(sorted(portas))} chegam ao mesmo segmento (LLDP/CDP)")
         return locais
 
+    # ------------------------------------------------------------ multicast / IGMP
+
+    def _achados_multicast(self, dur: int, loops: Optional[list] = None) -> list:
+        mc = self.mc
+        out = []
+        tc = set(self._segundos_com_tc)
+        tempestade = {int(s.get("t", 0)) - 1 for s in self.segundos if s.get("dup")}
+        gatilhos = tc | tempestade
+
+        def explicado(t: float) -> bool:
+            if loops:  # com loop ativo na captura, ele explica as falhas do multicast
+                return True
+            return any(0 <= t - g <= JANELA_CORRELACAO_S for g in gatilhos)
+
+        afetados, soltos = [], []
+        for f in mc.fluxos_ordenados():
+            ev_i = [(t, d) for t, d in f.interrupcoes]
+            ev_c = list(f.erros_cc)
+            exp_i = [x for x in ev_i if explicado(x[0])]
+            exp_c = [t for t in ev_c if explicado(t)]
+            # só os 500 primeiros erros têm horário: o total é dividido na mesma proporção
+            cc_exp = round(f.total_cc * len(exp_c) / len(ev_c)) if ev_c else 0
+            exp_r = sum(n for t, n in f.perdas_rtp_ev if explicado(t))
+            if exp_i or cc_exp or exp_r:
+                afetados.append((f, exp_i, cc_exp, exp_r))
+            soltos_r = f.perdas_rtp - exp_r
+            if len(ev_i) > len(exp_i) or f.total_cc > cc_exp or soltos_r:
+                soltos.append((f, [x for x in ev_i if x not in exp_i], f.total_cc - cc_exp, soltos_r))
+
+        if afetados:
+            onde = []
+            for f, ei, ec, er in afetados:
+                partes = []
+                if ei:
+                    partes.append(f"{len(ei)} interrupção(ões), a maior de {max(d for _t, d in ei) * 1000:.0f} ms")
+                if ec:
+                    partes.append(f"{ec} erro(s) de continuidade")
+                if er:
+                    partes.append(f"{er} pacote(s) RTP perdido(s)")
+                onde.append(f"{_fluxo_txt(f)}: " + ", ".join(partes))
+            origem = []
+            for (bridge, porta, vlan), i in sorted(self.stp.items(), key=lambda x: -x[1]["tc"])[:3]:
+                if i["tc"]:
+                    origem.append(f"TC anunciado pelo switch {self.nome_bridge(i['bpdu'].bridge_mac)} porta {porta}")
+            causa = "mudança de topologia STP" if tc else "tempestade/loop"
+            if tc and tempestade:
+                causa = "mudança de topologia STP e tempestade/loop"
+            if loops:
+                causa = "o loop (" + loops[0].titulo.split(" — ")[0].split(" (")[0].lower() + ")"
+            total_i = sum(len(x[1]) for x in afetados)
+            if loops:
+                ev_impacto = [f"As falhas aconteceram durante {causa}: cópias e quadros fora de ordem chegam aos "
+                              "receptores e o TS fica com erros de continuidade"]
+                acao_impacto = ["Resolva o loop indicado acima: as falhas no multicast são consequência dele",
+                                "Em SFN, cada interrupção pode tirar a rede de sincronismo: trate como prioridade"]
+            else:
+                ev_impacto = [f"Os eventos aconteceram até {JANELA_CORRELACAO_S} s depois de uma {causa}",
+                              "Na mudança de topologia os switches esvaziam a tabela de MAC e o IGMP snooping: o "
+                              "multicast é inundado ou some até ser reaprendido, e os transmissores recebem o TS com falhas",
+                              f"Sinal de TC em {len(tc)} s da captura" if tc else "Quadros circulando durante a captura"]
+                acao_impacto = None
+            out.append(Achado(
+                "MCAST_IMPACTO_REDE", "mcast", "crítico" if total_i else "alto",
+                f"{'O loop' if loops else 'A ' + causa} afetou o multicast (TS)",
+                onde + origem,
+                ev_impacto,
+acao_impacto or ["Ache e estabilize a porta que gera a mudança de topologia (porta oscilando ou loop intermitente)",
+                 "Portas de transmissores, encoders e gateways devem ser edge/portfast para não gerar TC",
+                 "Confira se o IGMP snooping reaprende rápido depois de um TC (querier presente, consulta após TC)",
+                 "Em SFN, cada interrupção pode tirar a rede de sincronismo: trate como prioridade"]))
+
+        for f, ei, nc, nr in soltos:
+            partes, ev = [], []
+            if ei:
+                partes.append(f"{len(ei)} interrupção(ões)")
+                ev += [f"Parou em t={t:.1f} s por {d * 1000:.0f} ms" for t, d in ei[:5]]
+            if nc > 0:
+                partes.append(f"{nc} erro(s) de continuidade")
+            if nr:
+                partes.append(f"{nr} pacote(s) RTP perdido(s)")
+            out.append(Achado(
+                "MCAST_FLUXO_COM_FALHAS", "mcast", "alto",
+                f"Fluxo multicast com falhas: {', '.join(partes)}",
+                [_fluxo_txt(f), f"Origem: {self.equipamento(f.origem, f.mac)}"],
+                ev + ["Sem mudança de topologia ou loop nos 10 s anteriores: procure perda no enlace, na origem "
+                      "ou congestionamento"],
+                ["Confira contadores de erro/descarte das portas do caminho (origem → switch → esta porta)",
+                 "Verifique se a taxa do fluxo cabe nos enlaces do caminho (rádio, STM-1)"]))
+
+        # --- IGMP -----------------------------------------------------
+        vlans = {q.vlan for q in mc.queriers.values()} | {f.vlan for f in mc.fluxos.values()} | \
+            {v for v, _g in mc.membros}
+        for vlan in sorted(vlans):
+            vl = f"VLAN {vlan}" if vlan else "segmento"
+            qs = [q for q in mc.queriers.values() if q.vlan == vlan]
+            tem_trafego = any(f.vlan == vlan for f in mc.fluxos.values()) or any(v == vlan for v, _g in mc.membros)
+            if not qs and tem_trafego and dur >= INTERVALO_PADRAO_QUERY_S + 5:
+                out.append(Achado(
+                    "IGMP_SEM_QUERIER", "mcast", "alto", f"Nenhum querier IGMP no {vl}",
+                    [f"Nenhuma consulta IGMP em {dur} s (o intervalo padrão é {INTERVALO_PADRAO_QUERY_S} s)"],
+                    ["Sem querier, os switches com IGMP snooping deixam os grupos expirarem: o multicast para "
+                     "ou passa a ser inundado em todas as portas"],
+                    ["Ative o querier de IGMP snooping em um switch da VLAN (de preferência o mais central, "
+                     "com IP válido na VLAN)"]))
+            if len({q.ip for q in qs}) >= 2:
+                eleito = mc.querier_eleito(vlan)
+                out.append(Achado(
+                    "IGMP_VARIOS_QUERIERS", "mcast", "médio", f"Mais de um querier IGMP no {vl}",
+                    [f"{q.ip} ({self.rotulo_mac(q.mac)}) - IGMPv{'/'.join(map(str, sorted(q.versoes)))}, "
+                     f"{len(q.tempos)} consulta(s)" for q in qs],
+                    [f"Pela eleição, quem deveria ficar é {eleito.ip} (menor IP); os outros deveriam parar de consultar",
+                     "Queriers que não se enxergam (VLAN partida, consultas filtradas) continuam consultando "
+                     "e confundem o snooping"],
+                    ["Deixe um único querier por VLAN e desative o querier nos demais switches"]))
+            versoes_q = set().union(*[q.versoes for q in qs]) if qs else set()
+            if len(versoes_q) >= 2:
+                out.append(Achado(
+                    "IGMP_VERSOES_MISTURADAS", "mcast", "médio", f"Queriers com versões diferentes de IGMP no {vl}",
+                    [f"Versões vistas nas consultas: {', '.join('v' + str(v) for v in sorted(versoes_q))}"],
+                    ["Com versões diferentes, hosts e switches caem para a menor versão e o snooping pode "
+                     "ignorar reports"],
+                    ["Padronize a versão do IGMP (v2 ou v3) em todos os switches da VLAN"]))
+            ssm = [g for v, g in mc.ssm if v == vlan]
+            if ssm and versoes_q and max(versoes_q) < 3:
+                out.append(Achado(
+                    "IGMP_SSM_SEM_V3", "mcast", "alto", f"Pedidos de multicast com fonte (SSM) e querier sem IGMPv3 no {vl}",
+                    [f"Grupos pedidos com fonte: {', '.join(sorted(ssm))}"],
+                    [f"O querier fala IGMPv{max(versoes_q)}; pedidos com fonte só funcionam com IGMPv3"],
+                    ["Configure o IGMP snooping/querier em v3, ou peça os grupos sem fonte (ASM)"]))
+            zero = [q for q in qs if q.ip == "0.0.0.0"]
+            if zero:
+                out.append(Achado(
+                    "IGMP_QUERIER_ZERO", "mcast", "médio", f"Querier IGMP com endereço 0.0.0.0 no {vl}",
+                    [f"{self.rotulo_mac(q.mac)}" for q in zero],
+                    ["Alguns equipamentos ignoram consultas vindas de 0.0.0.0 e não respondem, "
+                     "e o grupo expira no snooping"],
+                    ["Dê ao querier um IP válido na VLAN (configuração do querier de IGMP snooping no switch)"]))
+
+        inund = mc.inundados()
+        if inund:
+            mb = sum(f.mbps() for f in inund)
+            apos_tc = [f for f in inund if explicado(round(f.t0 - self.inicio, 2)) and f.t0 - self.inicio > 2]
+            out.append(Achado(
+                "MCAST_INUNDADO", "mcast", "alto" if apos_tc else "médio",
+                f"Multicast chegando sem ter sido pedido: {len(inund)} fluxo(s), {mb:.1f} Mb/s",
+                [_fluxo_txt(f) + (" - apareceu logo após TC/loop" if f in apos_tc else "") for f in inund[:8]],
+                ["O notebook não pediu esses grupos: o switch está inundando o multicast nesta porta",
+                 "Causas comuns: IGMP snooping desligado, sem querier, tabela esvaziada por mudança de topologia, "
+                 "ou porta configurada como porta de roteador multicast"]
+                + (["Pode ser normal se esta for uma porta de monitoramento (espelho) ou se o switch não usa snooping"]),
+                ["Confira se o IGMP snooping está ativo nesta VLAN e se há querier",
+                 "Em rede de TS, inundação faz o multicast chegar onde não deve e sobrecarrega enlaces (rádio, STM-1)"]))
+        return out
+
+    def secao_multicast(self) -> list:
+        mc = self.mc
+        L = []
+        vlans = sorted({q.vlan for q in mc.queriers.values()} | {f.vlan for f in mc.fluxos.values()}
+                       | {v for v, _g in mc.membros})
+        for vlan in vlans:
+            vl = f" (VLAN {vlan})" if vlan else ""
+            qs = sorted((q for q in mc.queriers.values() if q.vlan == vlan), key=lambda q: socket.inet_aton(q.ip))
+            for q in qs:
+                iv = q.intervalo()
+                L.append(f"Querier{vl}: {self.equipamento(q.ip, q.mac)} - IGMPv{'/'.join(map(str, sorted(q.versoes)))}"
+                         + (f", consulta a cada ~{iv:.0f} s" if iv else f", {len(q.tempos)} consulta(s) vista(s)"))
+            if not qs:
+                dur = len(self.segundos)
+                if dur < INTERVALO_PADRAO_QUERY_S + 5:
+                    L.append(f"Querier{vl}: nenhuma consulta vista em {dur} s "
+                             f"(o intervalo padrão é {INTERVALO_PADRAO_QUERY_S} s; use -t 130 para confirmar)")
+                else:
+                    L.append(f"Querier{vl}: nenhum")
+            for (v, g), membros in sorted(mc.membros.items()):
+                if v != vlan:
+                    continue
+                quem = ", ".join(sorted(membros))
+                L.append(f"Grupo pedido{vl}: {g} ← {quem}" + (" (SSM)" if (v, g) in mc.ssm else ""))
+        if mc.fluxos:
+            L.append("Fluxos recebidos nesta porta:")
+            for f in mc.fluxos_ordenados():
+                marca = "" if f.grupo in mc.grupos_do_host else "  [não pedido]"
+                L.append(f"  {_fluxo_txt(f)}  CC: {f.total_cc}  interrupções: {len(f.interrupcoes)}"
+                         + (f"  perdas RTP: {f.perdas_rtp}" if f.tipo == "RTP/TS" else "") + marca)
+            if mc.fluxos_ignorados:
+                L.append(f"  (+ pacotes de outros fluxos não analisados; limite de {len(mc.fluxos)} fluxos)")
+        return L
+
 
 _ACAO_L2 = [
     "Desconecte as portas/cabos indicados em \"Onde\" um a um e repita o teste até as cópias sumirem",
@@ -576,3 +781,8 @@ def _descrever(eth: Q.Ethernet) -> str:
     if eth.snap:
         return f"SNAP {eth.snap[0]:06x}/{eth.snap[1]:04x}"
     return f"ethertype 0x{eth.tipo:04x}"
+
+
+def _fluxo_txt(f) -> str:
+    vl = f" VLAN {f.vlan}" if f.vlan else ""
+    return f"{f.grupo} ← {f.origem}:{f.porta}{vl} ({f.tipo}, {f.mbps():.1f} Mb/s)"

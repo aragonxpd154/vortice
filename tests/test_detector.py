@@ -127,6 +127,5 @@ class TestSondaNoDiagnostico(unittest.TestCase):
         self.assertEqual((a.codigo, a.camada), ("L1_LOOPBACK_LOCAL", "1"))
 
 
-
 if __name__ == "__main__":
     unittest.main()

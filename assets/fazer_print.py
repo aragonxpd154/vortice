@@ -18,7 +18,7 @@ def main():
     linhas = sys.stdin.read().rstrip("\n").split("\n")
     tam, alt = 15, 21
     f, fb = ImageFont.truetype(FONTE, tam), ImageFont.truetype(NEGRITO, tam)
-    largura = max(len(re.sub(r"\x1b\[[0-9;]*m", "", l)) for l in linhas)
+    largura = max(len(re.sub(r"\x1b\[[0-9;]*m", "", linha)) for linha in linhas)
     cw = f.getlength("M")
     W, H = int(cw * min(largura, 185) + 48), alt * len(linhas) + 70
     img = Image.new("RGB", (W, H), FUNDO)

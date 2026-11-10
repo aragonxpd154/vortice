@@ -280,4 +280,3 @@ def octetos_para_texto(v) -> str:
             pass
         return v.hex(":")
     return "" if v is None or v is FIM else str(v)
-

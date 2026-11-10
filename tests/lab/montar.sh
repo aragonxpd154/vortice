@@ -11,12 +11,14 @@
 #   l2             cabo ligando as portas Gi1/0/5 e Gi1/0/6 do mesmo switch (tempestade)
 #   naogerenciado  switch gerenciado (com STP) ligado por 2 cabos a um switch não gerenciado
 #   vlan           porta tronco (VLANs 100 e 400) e um cabo unindo uma porta da 100 a uma da 400
+#   multicast      encoder com TS, dois queriers IGMP (v2 e v3) e switch sem IGMP snooping
+#   tc-multicast   mudança de topologia STP a cada 12 s e o TS falhando logo depois (o caso SFN)
 #
 # O switch simulado responde SNMP (comunidade public) em 192.168.77.2 e anuncia LLDP.
 # Os loops são limitados a ~1 Mbit/s por porta (tbf) para não travar o PC.
 set -euo pipefail
 AQUI="$(cd "$(dirname "$0")" && pwd)"
-NS="vsw vh1 vh2 vrad vswg vref"
+NS="vsw vh1 vh2 vh3 vrad vswg vref"
 PIDS=/run/vortice-lab.pids
 
 desmontar() {
@@ -81,8 +83,8 @@ gerencia() {  # IP de gerência + agente SNMP/LLDP do switch
 CEN="${1:-}"
 case "$CEN" in
   desmontar) desmontar; echo "laboratório removido"; exit 0 ;;
-  limpo|l1-local|l1-remoto|l2|naogerenciado|vlan) ;;
-  *) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  limpo|l1-local|l1-remoto|l2|naogerenciado|vlan|multicast|tc-multicast) ;;
+  *) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac
 desmontar
 
@@ -154,6 +156,29 @@ case "$CEN" in
     ip netns exec vh1 python3 "$AQUI/hosts.py" eth0 192.168.100.21 >/dev/null 2>&1 & echo $! >> "$PIDS"
     ip netns exec vh2 python3 "$AQUI/hosts.py" eth0 192.168.40.22 >/dev/null 2>&1 & echo $! >> "$PIDS"
     ;;
+  multicast)
+    switch vsw br0 stp_state 0
+    notebook
+    porta vsw br0 gi2 vh1 eth0 a0:69:86:06:b0:10
+    porta vsw br0 gi3 vh2 eth0 00:90:b9:12:34:56
+    porta vsw br0 gi4 vh3 eth0 f8:b1:56:0a:0b:0c
+    ip netns exec vh1 python3 "$AQUI/hosts.py" eth0 192.168.77.21 --multicast 239.10.4.1 --join 239.10.4.1 \
+      >/dev/null 2>&1 & echo $! >> "$PIDS"
+    ip netns exec vh2 python3 "$AQUI/hosts.py" eth0 192.168.77.22 --querier v2 >/dev/null 2>&1 & echo $! >> "$PIDS"
+    ip netns exec vh3 python3 "$AQUI/hosts.py" eth0 192.168.77.23 --querier v3 --join 239.10.9.9 --join-versao 3 \
+      >/dev/null 2>&1 & echo $! >> "$PIDS"
+    gerencia "${PORTAS[@]}" --porta gi4=Gi1/0/4:SW-DISTRIBUICAO
+    ;;
+  tc-multicast)
+    switch vsw br0 stp_state 0
+    notebook
+    porta vsw br0 gi2 vh1 eth0 a0:69:86:06:b0:10
+    porta vsw br0 gi3 vh2 eth0 f8:b1:56:0a:0b:0c
+    ip netns exec vh1 python3 "$AQUI/hosts.py" eth0 192.168.77.21 --multicast 239.10.4.1 --rtp --falha-a-cada 12 \
+      >/dev/null 2>&1 & echo $! >> "$PIDS"
+    ip netns exec vh2 python3 "$AQUI/hosts.py" eth0 192.168.77.22 --querier v2 --tc-a-cada 12 >/dev/null 2>&1 & echo $! >> "$PIDS"
+    gerencia "${PORTAS[@]}"
+    ;;
 esac
 
 sleep 1
@@ -162,6 +187,7 @@ case "$CEN" in
   vlan) echo "  sudo ./vortice.sh -i vortice0 --vlan 100,400" ;;
   l1-local) echo "  sudo ./vortice.sh -i vortice0" ;;
   naogerenciado) echo "  sudo ./vortice.sh -i vortice0 -t 25" ;;
+  multicast|tc-multicast) echo "  sudo ./vortice.sh -i vortice0 -t 30" ;;
   *) echo "  sudo ./vortice.sh -i vortice0 --snmp 192.168.77.2" ;;
 esac
 echo "e para desfazer:  sudo tests/lab/montar.sh desmontar"

@@ -171,3 +171,21 @@ def eh_root() -> bool:
 
 def existe(nome: str) -> bool:
     return (SYS / nome).exists()
+
+
+def grupos_do_host(nome: str) -> set:
+    """Grupos multicast que o próprio notebook pediu nesta interface (/proc/net/igmp)."""
+    grupos, atual = set(), None
+    try:
+        linhas = Path("/proc/net/igmp").read_text().splitlines()[1:]
+    except OSError:
+        return grupos
+    for linha in linhas:
+        if not linha.startswith(("\t", " ")):
+            partes = linha.split()
+            atual = partes[1] if len(partes) > 1 else None
+        elif atual == nome:
+            h = linha.split()[0]
+            if len(h) == 8:
+                grupos.add(socket.inet_ntoa(bytes.fromhex(h)[::-1]))
+    return grupos

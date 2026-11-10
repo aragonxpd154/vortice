@@ -311,3 +311,8 @@ class Captura:
         if self.p:
             self.lib.pcap_close(self.p)
             self.p = None
+
+
+def grupos_do_host(nome: str) -> set:
+    """No Windows não há leitura simples; considera que o notebook não pediu grupos de TS."""
+    return set()

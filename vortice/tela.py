@@ -69,7 +69,8 @@ class Tela:
         L.append(c("1", "DIAGNÓSTICO"))
         for a in dados["achados"]:
             g = a["gravidade"]
-            cam = f"[camada {a['camada']}] " if a["camada"] not in ("-", "") else ""
+            cam = "[multicast] " if a["camada"] == "mcast" else (
+                f"[camada {a['camada']}] " if a["camada"] not in ("-", "") else "")
             L.append("")
             L.append(f"  {c(COR_GRAV[g], '● ' + g.upper())}  {cam}{c('1', a['titulo'])}")
             if a["onde"]:
@@ -81,6 +82,10 @@ class Tela:
             if a["acao"]:
                 L.append(c("1", "    O que fazer:"))
                 L += [f"      {i}. {x}" for i, x in enumerate(a["acao"], 1)]
+        if dados.get("multicast_secao"):
+            L.append("")
+            L.append(c("1", "MULTICAST E IGMP"))
+            L += [f"  {x}" for x in dados["multicast_secao"]]
         if dados.get("snmp"):
             L.append("")
             L.append(c("1", "SWITCHES CONSULTADOS (SNMP)"))

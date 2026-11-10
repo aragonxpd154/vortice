@@ -47,6 +47,12 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.1.0" date="2026-11-10">
+      <description>
+        <p>Multicast e IGMP: querier, grupos pedidos, fluxos TS/RTP com erros de continuidade e
+        interrupções, multicast inundado e correlação com mudanças de topologia e loops.</p>
+      </description>
+    </release>
     <release version="1.0.0" date="2026-11-08">
       <description>
         <p>Primeira versão: sondas de loop, análise passiva, STP/LLDP/CDP, localização por SNMP,

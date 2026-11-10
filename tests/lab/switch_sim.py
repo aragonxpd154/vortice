@@ -80,6 +80,29 @@ def main():
                 time.sleep(a.intervalo_lldp)
         threading.Thread(target=lldp_loop, daemon=True).start()
 
+    # contador de broadcast recebido por porta (o veth não separa broadcast de multicast)
+    bcast = {ifn: 0 for ifn in portas}
+
+    def contar_broadcast():
+        import select
+        socks = {}
+        for ifn in portas:
+            try:
+                s = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(3))
+                s.bind((ifn, 3))
+                socks[s] = ifn
+            except OSError:
+                pass
+        while socks:
+            prontos, _, _ = select.select(list(socks), [], [], 1.0)
+            for s in prontos:
+                dados, end = s.recvfrom(64)
+                if end[2] != 4 and dados[:6] == b"\xff" * 6:  # entrou pela porta e é broadcast
+                    bcast[socks[s]] += 1
+
+    if not a.sem_snmp and a.ip:
+        threading.Thread(target=contar_broadcast, daemon=True).start()
+
     if a.sem_snmp or not a.ip:
         while True:
             time.sleep(3600)
@@ -100,8 +123,7 @@ def main():
             m[f"1.3.6.1.2.1.2.2.1.2.{i}"] = ifn
             m[f"1.3.6.1.2.1.31.1.1.1.1.{i}"] = nome
             m[f"1.3.6.1.2.1.31.1.1.1.18.{i}"] = alias
-            # veth não separa broadcast: o laboratório usa o total de quadros recebidos
-            m[f"1.3.6.1.2.1.31.1.1.1.9.{i}"] = ("c64", int(ler(f"/sys/class/net/{ifn}/statistics/rx_packets", "0")))
+            m[f"1.3.6.1.2.1.31.1.1.1.9.{i}"] = ("c64", bcast.get(ifn, 0))
             m[f"1.3.6.1.2.1.17.1.4.1.2.{i}"] = i
         try:
             fdb = json.loads(subprocess.run(["bridge", "-j", "fdb", "show", "br", a.bridge],

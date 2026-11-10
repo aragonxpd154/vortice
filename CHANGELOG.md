@@ -1,6 +1,27 @@
 # Histórico de versões
 
-## 1.0.0 — 2026-11-08
+## 1.1.0 - 2026-11-10
+
+Multicast e IGMP: o lado broadcast da rede.
+
+- IGMP v1/v2/v3: querier de cada VLAN (IP, MAC, fabricante, versão e intervalo das consultas),
+  mais de um querier, versões misturadas, querier com IP 0.0.0.0, pedidos SSM sem IGMPv3 e
+  ausência de querier (em capturas acima de 125 s).
+- Quem pediu cada grupo (reports e leaves IGMP).
+- Fluxos multicast: taxa, tipo (MPEG-TS sobre UDP ou RTP/TS), erros de continuidade (CC) por PID,
+  perdas de sequência RTP e interrupções.
+- Multicast inundado: grupos que chegam à porta sem o notebook ter pedido (no Linux, comparando
+  com `/proc/net/igmp`).
+- Correlação: falhas no TS até 10 s depois de uma mudança de topologia STP, ou durante um loop,
+  aparecem como "a rede afetou o multicast", com o switch e a porta que anunciaram o TC.
+- Cópias SMPTE 2022-7 não são confundidas com loop.
+- Seção MULTICAST E IGMP no relatório e no JSON.
+- Localização por SNMP mais precisa: a porta de origem de um equipamento cujo MAC oscila não é
+  mais apontada como porta do loop.
+- Laboratório: cenários `multicast` e `tc-multicast`, TS com contador de continuidade correto,
+  RTP, querier IGMP, reports e BPDUs com TC; o switch simulado conta broadcast por porta.
+
+## 1.0.0 - 2026-11-08
 
 Primeira versão.
 

@@ -170,7 +170,7 @@ class AlvoSNMP(threading.Thread):
 
         * onde o MAC exclusivo da sonda reaparece (fora a porta do notebook);
         * portas comuns a dois ou mais MACs que estão oscilando;
-        * com um único MAC oscilando, só as portas dele que também recebem broadcast anormal.
+        * com um único MAC oscilando por uma porta de broadcast anormal, as portas de broadcast anormal.
         """
         nb = self.porta_notebook()
         portas = {p for p in self.sonda_em if p != nb}
@@ -181,10 +181,9 @@ class AlvoSNMP(threading.Thread):
         if len(oscilando) >= 2:
             cont = Counter(p for c in oscilando for p in c)
             portas |= {p for p, n in cont.items() if n >= 2 and p != nb}
-        elif len(oscilando) == 1:
-            portas |= {p for p in oscilando[0] & destacadas if p != nb}
-        if oscilando or self.sonda_em:
-            portas |= {p for p in destacadas if p != nb and any(p in c for c in oscilando)}
+        elif len(oscilando) == 1 and oscilando[0] & destacadas:
+            # um só MAC oscilando: as portas com broadcast anormal (o loop costuma ter duas) completam a pista
+            portas |= {p for p in destacadas if p != nb}
         return sorted(portas)
 
     def macs_oscilando(self) -> list[tuple[bytes, list[int]]]:
@@ -272,10 +271,10 @@ class Localizador:
                     out.append(f"Switch {a.nome}: {rotulo(m)} oscilando entre "
                                + ", ".join(a.nome_if(p) for p in ps))
             if camada2:
-                for i, r in a.broadcast_destacado()[:3]:
+                # broadcast alto só ajuda a localizar quando bate com as portas do loop (ou não há outra pista)
+                for i, r in [x for x in a.broadcast_destacado() if x[0] in loop or not loop][:3]:
                     out.append(f"Switch {a.nome}: broadcast muito alto entrando pela porta {a.nome_if(i)} ({r:.0f}/s)")
         return out
 
     def falhas(self) -> list[str]:
         return [f"{a.ip}: {a.erro}" for a in self.alvos.values() if a.erro]
-

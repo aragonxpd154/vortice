@@ -169,6 +169,7 @@ def _capturar(a, tela) -> int:
     cap = rede.Captura(iface.nome, iface.mac)
     det = Detector(iface.rotulo, iface.mac, a.limiar_broadcast)
     det.trocas_link_ini = rede.trocas_de_link(iface.nome)
+    det.mc.grupos_do_host = rede.grupos_do_host(iface.nome)
     sond = None if a.passivo else Sondador(cap, iface.mac, vlans)
     if sond:
         det.mac_sonda = sond.mac_sonda
@@ -289,6 +290,8 @@ def _capturar(a, tela) -> int:
     det.tick(fim, cap.estatisticas())
     cap.fechar()
     det.trocas_link_fim = rede.trocas_de_link(iface.nome)
+    det.mc.grupos_do_host |= rede.grupos_do_host(iface.nome)
+    det.mc.finalizar(fim)
     if loc:
         tela.status("finalizando consultas SNMP…")
         loc.encerrar()
@@ -308,6 +311,8 @@ def _capturar(a, tela) -> int:
         "mac_sonda": Q.mac_str(sond.mac_sonda) if sond else None,
         "conexao": det.conexao(),
         "achados": [x.dict() for x in achados],
+        "multicast": det.mc.dict(),
+        "multicast_secao": det.secao_multicast(),
         "snmp": loc.resultados() if loc else [],
         "snmp_falhas": loc.falhas() if loc else [],
         "resumo": {

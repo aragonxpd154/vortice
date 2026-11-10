@@ -98,10 +98,10 @@ class TestLocalizacao(unittest.TestCase):
     def test_um_mac_oscilando_nao_aponta_a_porta_de_casa(self):
         a = self.alvo()
         a.porta_dica = "Gi1/0/1"
-        a.observados = {b"B" * 6: Counter({6: 9, 2: 2})}  # casa = Gi1/0/2; loop = Gi1/0/6
+        a.observados = {b"B" * 6: Counter({6: 9, 2: 2})}  # casa = Gi1/0/2; loop = Gi1/0/5 e Gi1/0/6
         a._bc0, a._t0 = {1: 0, 2: 0, 5: 0, 6: 0}, 0.0
         a._bc1, a._t1 = {1: 40, 2: 50, 5: 6000, 6: 6100}, 10.0
-        self.assertEqual(a.portas_do_loop(), [6])
+        self.assertEqual(a.portas_do_loop(), [5, 6])
         a._bc1 = {1: 40, 2: 50, 5: 60, 6: 61}
         self.assertEqual(a.portas_do_loop(), [])
 
