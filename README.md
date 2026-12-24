@@ -1,23 +1,30 @@
-<p align="center"><img src="assets/banner.png" alt="Vórtice" width="820"></p>
-
 <p align="center">
-  <b>Plugue o notebook em qualquer porta da rede e descubra se existe loop, de que tipo é e em que switch e porta ele está.</b>
+  <img src="assets/banner.png" alt="Vórtice: localiza loops de camada 1 e 2 na rede e aponta o switch e a porta" width="100%">
 </p>
 
 <p align="center">
-  <a href="https://github.com/aragonxpd154/vortice/actions"><img src="https://github.com/aragonxpd154/vortice/actions/workflows/testes.yml/badge.svg" alt="testes"></a>
-  <img src="https://img.shields.io/badge/Zorin%20OS%20%2F%20Ubuntu-.deb-15A6F0" alt=".deb">
-  <img src="https://img.shields.io/badge/Windows-.exe-0078D4" alt=".exe">
-  <img src="https://img.shields.io/badge/licen%C3%A7a-MIT-green" alt="MIT">
+  <img src="https://img.shields.io/badge/vers%C3%A3o-1.1.0-4F46E5" alt="Versão 1.1.0">
+  <img src="https://img.shields.io/badge/Zorin%20OS-pronto-15A6F0?logo=zorin&logoColor=white" alt="Zorin OS">
+  <img src="https://img.shields.io/badge/Linux-Ubuntu%20%7C%20Debian-0F766E?logo=linux&logoColor=white" alt="Linux">
+  <img src="https://img.shields.io/badge/Windows-.exe-0078D4?logo=windows&logoColor=white" alt="Windows">
+  <img src="https://img.shields.io/badge/depend%C3%AAncias-nenhuma-2DD4BF" alt="Sem dependências">
+  <a href="https://github.com/aragonxpd154/vortice/actions"><img src="https://github.com/aragonxpd154/vortice/actions/workflows/testes.yml/badge.svg" alt="Testes"></a>
+  <img src="https://img.shields.io/badge/licen%C3%A7a-MIT-9FB7C2" alt="MIT">
 </p>
 
----
+Plugue o notebook em qualquer porta da rede e descubra se existe loop, de que tipo é e em que switch e porta ele está.
 
 O **Vórtice** é o irmão do [Faro](https://github.com/aragonxpd154/faro). O Faro descobre *quem* está no cabo; o Vórtice descobre se o cabo, a porta ou a rede estão **em loop**. Ele nasceu na transmissão de TV, onde um loop numa rede de TS multicast (BTS/SFN) derruba o IGMP snooping, inunda o multicast e tira os transmissores do ar. Por isso, além do loop, ele olha o **multicast e o IGMP** da porta e mostra quando uma falha de rede chegou ao TS.
 
 Ele não depende de nada além do Python que já vem no Linux. No Windows é um `.exe` único.
 
-## O que ele encontra
+<p align="center">
+  <a href="#instalação">Instalação</a> · <a href="#uso">Uso</a> · <a href="#como-funciona">Como funciona</a> · <a href="#problemas-comuns">Problemas comuns</a> · <a href="#desenvolvimento">Desenvolvimento</a> · <a href="CHANGELOG.md">Histórico</a>
+</p>
+
+## O que ele faz
+
+### Loops
 
 | Situação | Camada | Como o Vórtice reconhece |
 |---|---|---|
@@ -29,7 +36,7 @@ Ele não depende de nada além do Python que já vem no Linux. No Windows é um 
 | **STP instável** (porta oscilando, loop intermitente) | 2 | BPDUs com *Topology Change* em boa parte da captura, TCN, mais de uma raiz |
 | **Link oscilando** | 1 | Mudanças de estado do link durante o teste |
 
-### Multicast e IGMP (rede de TS)
+### Falhas de multicast e IGMP (rede de TS)
 
 | Situação | Como o Vórtice reconhece |
 |---|---|
@@ -46,29 +53,29 @@ O relatório ganha a seção **MULTICAST E IGMP**: quem é o querier de cada VLA
 
 <details>
 <summary>Exemplo: mudança de topologia STP derrubando um fluxo RTP/TS</summary>
-<p align="center"><img src="assets/print-multicast.png" alt="Mudança de topologia afetando o multicast" width="860"></p>
+<p align="center"><img src="assets/print-multicast.png" alt="Mudança de topologia afetando o multicast" width="100%"></p>
 </details>
 
-## Onde está o loop
+### Onde está o loop
 
 O Vórtice responde em três níveis, do mais simples ao mais preciso:
 
-1. **Onde você está** - pelo LLDP/CDP/STP: nome do switch, porta, IP de gerência e VLAN nativa.
-2. **Pelo próprio tráfego** - quais portas de qual switch aparecem juntas no segmento e quais equipamentos estão com tráfego circulando.
-3. **Pelos switches (SNMP)** - com `--snmp`, o Vórtice consulta a tabela de MAC enquanto as sondas estão no ar. As sondas saem com um **MAC exclusivo** (`02:56:54:…`). Sem loop, os switches aprendem esse MAC na porta do notebook. Com loop, ele reaparece na **porta por onde o loop volta**. Também segue os MACs que estão oscilando entre portas e a porta com broadcast anormal.
+1. **Onde você está:** pelo LLDP/CDP/STP: nome do switch, porta, IP de gerência e VLAN nativa.
+2. **Pelo próprio tráfego:** quais portas de qual switch aparecem juntas no segmento e quais equipamentos estão com tráfego circulando.
+3. **Pelos switches (SNMP):** com `--snmp`, o Vórtice consulta a tabela de MAC enquanto as sondas estão no ar. As sondas saem com um **MAC exclusivo** (`02:56:54:…`). Sem loop, os switches aprendem esse MAC na porta do notebook. Com loop, ele reaparece na **porta por onde o loop volta**. Também segue os MACs que estão oscilando entre portas e a porta com broadcast anormal.
 
-<p align="center"><img src="assets/print-loop-l2.png" alt="Loop de camada 2 localizado nas portas Gi1/0/5 e Gi1/0/6" width="860"></p>
+<p align="center"><img src="assets/print-loop-l2.png" alt="Loop de camada 2 localizado nas portas Gi1/0/5 e Gi1/0/6" width="100%"></p>
 
 <details>
 <summary>Exemplo: rádio em loop remoto numa porta do switch</summary>
-<p align="center"><img src="assets/print-loop-l1.png" alt="Loopback em outra porta" width="860"></p>
+<p align="center"><img src="assets/print-loop-l1.png" alt="Loopback em outra porta" width="100%"></p>
 </details>
 
-## Instalar
+## Instalação
 
 ### Zorin OS / Ubuntu / Debian
 
-Baixe o `vortice_<versão>_all.deb` na página de [Releases](https://github.com/aragonxpd154/vortice/releases) e dê dois cliques nele (ou `sudo apt install ./vortice_1.0.0_all.deb`).
+Baixe o `vortice_<versão>_all.deb` na página de [Releases](https://github.com/aragonxpd154/vortice/releases) e dê dois cliques nele (ou `sudo apt install ./vortice_1.1.0_all.deb`).
 
 Depois de instalado, o **Vórtice aparece com o logo no menu de aplicativos** e ganha um **atalho na Área de Trabalho**. Clicando com o botão direito no ícone há também os modos *só escutar* e *vigiar até fechar*. O atalho pede a sua senha, roda o teste com `--snmp auto` e salva o relatório em `~/Vortice/`.
 
@@ -84,7 +91,7 @@ A partir do código: `sudo ./instalar.sh` (gera o `.deb` e instala). Para remove
 
 Se o Npcap foi instalado com *"Restrict Npcap driver's access to Administrators only"*, execute como administrador.
 
-## Usar
+## Uso
 
 ```bash
 sudo vortice                          # escolhe a interface de cabo, 20 s, sondas na VLAN da porta
@@ -151,7 +158,7 @@ Em paralelo, a escuta passiva procura quadros idênticos repetindo em menos de 1
 - **Correlação:** cada falha é comparada com os segundos em que houve TC do STP ou quadros circulando. Se a falha acontece até 10 s depois, ou se há loop ativo na captura, o relatório diz que a rede derrubou o TS e aponta o switch e a porta que anunciaram o TC.
 - **SMPTE 2022-7:** as duas cópias de um mesmo pacote (caminhos redundantes) ficam abaixo do limiar de repetição e não são confundidas com loop.
 
-### Limitações honestas
+### Limitações
 
 - Um loop só é visível **na VLAN em que acontece**. Em porta de acesso, o Vórtice enxerga a VLAN daquela porta; em tronco, use `--vlan`.
 - Um loop **contido pelo STP** não gera tráfego. O Vórtice só o enxerga quando as duas portas chegam ao segmento onde o notebook está.
@@ -163,7 +170,19 @@ Em paralelo, a escuta passiva procura quadros idênticos repetindo em menos de 1
 - No Windows não há leitura dos grupos pedidos pelo notebook; todo fluxo recebido aparece como não pedido.
 - São analisados até 64 fluxos por captura.
 
-## Laboratório
+## Problemas comuns
+
+| Sintoma | Solução |
+|---|---|
+| Diz que não há loop, mas a rede está com problema | o loop só aparece na VLAN em que acontece; em porta tronco, use `--vlan` |
+| Acha o loop, mas não a porta | use `--snmp auto` ou informe os IPs dos switches e a comunidade |
+| Não confirma se existe querier | a captura precisa passar de 125 s: `sudo vortice -t 130` |
+| No Windows, não captura nada | instale o [Npcap](https://npcap.com); se ele foi restrito a administradores, execute como administrador |
+| No Windows, as VLANs com tag não aparecem | muitas placas removem a tag antes de entregar o quadro; prefira o Linux |
+
+## Desenvolvimento
+
+### Laboratório
 
 Dá para ver tudo funcionando sem tocar na rede real. O laboratório usa *network namespaces* do Linux, um switch virtual com agente SNMP que lê a tabela de MAC real da bridge, e equipamentos simulados conversando:
 
@@ -186,13 +205,13 @@ sudo tests/lab/montar.sh desmontar
 
 Os loops do laboratório são limitados a ~1 Mbit/s por porta para não travar o PC.
 
-## Testes
+### Testes
 
 ```bash
 python3 -m unittest discover -s tests -t .      # não precisa de root
 ```
 
-## Gerar os pacotes
+### Gerar os pacotes
 
 ```bash
 packaging/build-deb.sh                           # → dist/vortice_<versão>_all.deb
@@ -201,7 +220,7 @@ py packaging\windows\build-exe.py                # no Windows, com: py -m pip in
 
 A cada *tag* `v*` enviada ao GitHub, o GitHub Actions roda os testes, gera o `.deb` e o `.exe` e publica os dois numa Release.
 
-## Estrutura
+### Estrutura
 
 ```text
 vortice/
@@ -226,4 +245,9 @@ vortice/
 
 ## Licença
 
-[MIT](LICENSE) © Marcos Santos. A base de fabricantes vem do registro público do IEEE ([NOTICE](NOTICE)).
+Código sob a licença [MIT](LICENSE). A base de fabricantes vem do registro público do IEEE ([NOTICE](NOTICE)).
+
+<p align="center">
+  <img src="assets/obellab.png" alt="ObelLab: radiodifusão, redes e eletrônica" width="340"><br>
+  <sub>© 2026 <a href="https://github.com/aragonxpd154">Marcos Santos</a> · ObelLab</sub>
+</p>
